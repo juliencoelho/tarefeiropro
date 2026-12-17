@@ -147,6 +147,47 @@ export function taskPatchToRow(patch: Partial<Task>): Row {
   return row;
 }
 
+// Colunas criadas pela migration da captura (Fase 1). Antes de ela ser
+// aplicada (ex.: preview da branch contra o banco atual), o PostgREST
+// recusa insert/update que mencione qualquer uma. Nesse caso o salvamento
+// tenta de novo sem esses campos: a anotação entra, só sem processamento.
+export const colunasDeCaptura = new Set([
+  'capture_type', 'audio_path', 'audio_duration_s', 'audio_mime_type',
+  'raw_text', 'corrected_text', 'refined_title', 'refined_text',
+  'capture_item_type', 'suggested_area_id', 'suggestion_reason',
+  'capture_confidence', 'capture_questions', 'processing_status',
+  'processing_error', 'processed_at',
+]);
+
+export function semColunasDeCaptura(row: Row): Row {
+  return Object.fromEntries(
+    Object.entries(row).filter(([coluna]) => !colunasDeCaptura.has(coluna)),
+  );
+}
+
+export function ehErroDeColunaDeCaptura(
+  error: { code?: string; message?: string } | null | undefined,
+): boolean {
+  if (!error) return false;
+  const mensagem = (error.message ?? '').toLowerCase();
+  const mencionaCaptura = [...colunasDeCaptura].some((c) => mensagem.includes(c));
+  // PGRST204: coluna fora do schema cache; 42703: coluna inexistente (Postgres)
+  return mencionaCaptura && (error.code === 'PGRST204' || error.code === '42703'
+    || mensagem.includes('schema cache') || mensagem.includes('does not exist'));
+}
+
+// Tabela ainda não criada (migration pendente): PGRST205 / 42P01
+export function ehErroDeTabelaAusente(
+  error: { code?: string; message?: string } | null | undefined,
+  tabela: string,
+): boolean {
+  if (!error) return false;
+  const mensagem = (error.message ?? '').toLowerCase();
+  return mensagem.includes(tabela)
+    && (error.code === 'PGRST205' || error.code === '42P01'
+      || mensagem.includes('schema cache') || mensagem.includes('does not exist'));
+}
+
 export function rowToLink(row: Row): TaskLink {
   return {
     id: row.id,

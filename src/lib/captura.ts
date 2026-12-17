@@ -3,6 +3,7 @@
 // tarefa em `<user_id>/<task_id>.<ext>`. Se o upload falhar, o blob fica no
 // IndexedDB deste aparelho para tentar de novo sem perder a gravação.
 import { supabase } from './supabase';
+import { ehErroDeTabelaAusente } from './db';
 import type { ProcessingStatus } from '../types';
 
 export const BUCKET_AUDIO = 'capturas-audio';
@@ -106,7 +107,11 @@ export async function ensinarTermoGlossario(termo: string, variante: string): Pr
     .select('id, variants')
     .ilike('term', term)
     .maybeSingle();
-  if (erroLeitura) return erroLeitura.message;
+  if (erroLeitura) {
+    return ehErroDeTabelaAusente(erroLeitura, 'glossary_terms')
+      ? 'O glossário ainda não foi ativado no servidor (falta a migration).'
+      : erroLeitura.message;
+  }
   if (existente) {
     const variants: string[] = existente.variants ?? [];
     if (variant && !variants.some((v) => v.toLowerCase() === variant.toLowerCase())) {

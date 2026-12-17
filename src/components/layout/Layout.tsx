@@ -4,6 +4,7 @@ import { Sidebar } from './Sidebar';
 import { Header } from './Header';
 import { TaskModal } from '../modals/TaskModal';
 import { QuickCapture } from '../tasks/QuickCapture';
+import { BottomNav } from './BottomNav';
 import { useAppStore } from '../../store/useAppStore';
 import { useAtualizarMonitoramento } from '../../hooks/useItensMonitorados';
 import { useEmails } from '../../store/useEmails';
@@ -21,7 +22,7 @@ export function Layout() {
   }, [carregarEmails, ouvirEmails]);
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-900 flex">
+    <div className="min-h-dvh w-full max-w-full overflow-x-clip bg-slate-50 dark:bg-slate-900 flex">
       <Sidebar />
 
       {/* Fundo escurecido atrás da gaveta no celular */}
@@ -34,14 +35,15 @@ export function Layout() {
       )}
 
       <div className={cn(
-        'flex-1 flex flex-col min-w-0 transition-all duration-300',
+        'flex-1 flex flex-col min-w-0 max-w-full overflow-x-clip transition-all duration-300',
         sidebarCollapsed ? 'md:ml-16' : 'md:ml-64'
       )}>
         <Header />
-        <main className="flex-1 overflow-hidden">
+        <main className="flex-1 min-w-0 max-w-full overflow-x-clip pb-[calc(4.75rem+env(safe-area-inset-bottom))] md:pb-0">
           <Outlet />
         </main>
       </div>
+      <BottomNav />
       <TaskModal />
       <QuickCapture />
     </div>

@@ -63,7 +63,7 @@ export function Sidebar() {
 
   return (
     <aside className={cn(
-      "fixed left-0 top-0 h-full bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-700 transition-all duration-300 flex flex-col z-40",
+      "fixed left-0 top-0 h-dvh max-w-[85vw] overflow-x-hidden overscroll-contain bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-700 transition-all duration-300 flex flex-col z-40",
       collapsed ? "w-16" : "w-64",
       mobileMenuOpen ? "translate-x-0" : "-translate-x-full md:translate-x-0"
     )}>
@@ -102,7 +102,7 @@ export function Sidebar() {
       </div>
 
       {/* Navigation */}
-      <nav className="flex-1 overflow-y-auto px-4 pb-4">
+      <nav className="flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-4 pb-4">
         <ul className="space-y-1">
           {menuItems.map((item) => {
             const Icon = item.icon;

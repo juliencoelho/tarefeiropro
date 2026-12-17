@@ -1,4 +1,5 @@
 import { supabase } from './supabase';
+import { ehErroDeTabelaAusente } from './db';
 
 // Web Push (notificação no aparelho, inclusive iPhone com o app na tela
 // de início). A chave pública VAPID vem do build (VITE_VAPID_PUBLIC_KEY);
@@ -95,13 +96,22 @@ async function salvarInscricao(inscricao: PushSubscription): Promise<void> {
     },
     { onConflict: 'endpoint' },
   );
-  if (error) throw new Error(`Não consegui guardar este aparelho: ${error.message}`);
+  if (error) {
+    // Preview antes da migration: avisa sem quebrar Configurações e
+    // desfaz a inscrição, para não fingir que está ativo.
+    if (ehErroDeTabelaAusente(error, 'push_subscriptions')) {
+      await inscricao.unsubscribe().catch(() => false);
+      throw new Error('As notificações ainda não foram ativadas no servidor (falta a migration). Nada foi ligado neste aparelho.');
+    }
+    throw new Error(`Não consegui guardar este aparelho: ${error.message}`);
+  }
 }
 
 export async function desativarPush(): Promise<EstadoPush> {
   const registro = await navigator.serviceWorker.getRegistration('/');
   const inscricao = await registro?.pushManager.getSubscription();
   if (inscricao) {
+    // Tabela ausente (pré-migration) não impede desligar neste aparelho.
     await supabase.from('push_subscriptions').delete().eq('endpoint', inscricao.endpoint);
     await inscricao.unsubscribe();
   }

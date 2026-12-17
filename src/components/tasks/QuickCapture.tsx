@@ -14,7 +14,7 @@ function digitandoEmCampo(target: EventTarget | null): boolean {
 type EstadoAudio = 'parado' | 'gravando' | 'pausado' | 'pronto';
 
 const chipBase =
-  'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-xs font-medium transition-colors';
+  'inline-flex items-center gap-1.5 min-h-11 px-3.5 py-2 rounded-full border text-[13px] font-medium transition-colors';
 const chipOff =
   'border-slate-200 dark:border-slate-600 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700';
 const chipOn = 'border-blue-600 bg-blue-600 text-white';
@@ -25,7 +25,7 @@ const chipOn = 'border-blue-600 bg-blue-600 text-white';
 // Áudio é guardado primeiro e processado depois (transcrição/refinamento).
 export function QuickCapture() {
   const {
-    isQuickCaptureOpen, setQuickCaptureOpen, isTaskModalOpen, mobileMenuOpen,
+    isQuickCaptureOpen, setQuickCaptureOpen, isTaskModalOpen,
     currentUser, areas, addCapture,
   } = useAppStore();
   const [texto, setTexto] = useState('');
@@ -94,6 +94,26 @@ export function QuickCapture() {
       limparAudio();
     }
     // limparAudio só usa refs e setters estáveis
+  }, [isQuickCaptureOpen]);
+
+  // Trava a página atrás da folha: no iOS, sem isso o dedo arrasta o fundo
+  // e a folha parece solta. position:fixed preservando a posição da rolagem.
+  useEffect(() => {
+    if (!isQuickCaptureOpen) return;
+    const scrollY = window.scrollY;
+    const { style } = document.body;
+    const anterior = { position: style.position, top: style.top, width: style.width, overflow: style.overflow };
+    style.position = 'fixed';
+    style.top = `-${scrollY}px`;
+    style.width = '100%';
+    style.overflow = 'hidden';
+    return () => {
+      style.position = anterior.position;
+      style.top = anterior.top;
+      style.width = anterior.width;
+      style.overflow = anterior.overflow;
+      window.scrollTo(0, scrollY);
+    };
   }, [isQuickCaptureOpen]);
 
   // Cronômetro da gravação (pausa não conta)
@@ -198,7 +218,9 @@ export function QuickCapture() {
     setDestinoId(null);
     setAnotadas((n) => n + 1);
     setConfirmacao(
-      !resultado.salvo
+      resultado.semProcessamento
+        ? 'Guardado sem processamento por enquanto: o servidor ainda não tem os campos de captura. A anotação não se perdeu.'
+        : !resultado.salvo
         ? 'Não consegui guardar no servidor. O item ficou marcado com erro na caixa.'
         : audioBlob && !resultado.audioOk
           ? 'Item guardado. O áudio ficou neste aparelho e pode ser reenviado pela caixa de entrada.'
@@ -211,29 +233,19 @@ export function QuickCapture() {
 
   return (
     <>
-      {/* Botão flutuante de captura, só no celular */}
-      {!isQuickCaptureOpen && !isTaskModalOpen && !mobileMenuOpen && (
-        <button
-          onClick={() => setQuickCaptureOpen(true)}
-          className="md:hidden fixed right-5 bottom-[calc(1.25rem+env(safe-area-inset-bottom))] z-30 w-14 h-14 rounded-full bg-blue-600 hover:bg-blue-700 text-white shadow-lg flex items-center justify-center"
-          aria-label="Capturar na caixa de entrada"
-        >
-          <Mic className="w-6 h-6" />
-        </button>
-      )}
-
       {isQuickCaptureOpen && (
         <div
-          className="fixed inset-0 z-50 bg-black/50 flex items-end md:items-start justify-center md:px-4 md:pt-[10vh]"
+          className="fixed inset-0 z-50 bg-black/50 flex items-end md:items-start justify-center md:px-4 md:pt-[10vh] overscroll-none touch-none"
           onClick={() => setQuickCaptureOpen(false)}
         >
           <div
-            className="w-full max-w-lg max-h-[92dvh] overflow-y-auto bg-white dark:bg-slate-800 rounded-t-3xl md:rounded-xl shadow-xl border border-slate-200 dark:border-slate-700 p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] md:pb-4"
+            className="w-full max-w-lg max-h-[92dvh] flex flex-col overflow-hidden touch-auto bg-white dark:bg-slate-800 rounded-t-3xl md:rounded-xl shadow-xl border border-slate-200 dark:border-slate-700"
             onClick={(e) => e.stopPropagation()}
             role="dialog"
             aria-label="Capturar"
           >
-            <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-slate-300 dark:bg-slate-600 md:hidden" />
+            <div className="shrink-0 pt-3 md:hidden"><div className="mx-auto h-1 w-10 rounded-full bg-slate-300 dark:bg-slate-600" /></div>
+            <div className="overflow-y-auto overscroll-contain px-4 pt-3 md:pt-4 pb-2">
             <div className="flex items-center justify-between mb-1">
               <h2 className="inline-flex items-center gap-2 text-base font-semibold text-slate-900 dark:text-white">
                 <Inbox className="w-5 h-5" />
@@ -241,7 +253,7 @@ export function QuickCapture() {
               </h2>
               <button
                 onClick={() => setQuickCaptureOpen(false)}
-                className="p-1.5 rounded-lg text-slate-500 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700"
+                className="min-w-11 min-h-11 flex items-center justify-center rounded-lg text-slate-500 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700"
                 aria-label="Fechar"
               >
                 <X className="w-5 h-5" />
@@ -282,23 +294,23 @@ export function QuickCapture() {
                   <span className="text-xs text-slate-500 dark:text-slate-300">
                     {estadoAudio === 'gravando' ? 'Gravando…' : 'Pausado'}
                   </span>
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap justify-center gap-2">
                     <button
                       onClick={pausarOuContinuar}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full border border-slate-300 dark:border-slate-600 text-sm font-medium text-slate-700 dark:text-slate-200"
+                      className="inline-flex items-center gap-1.5 min-h-11 px-4 py-2 rounded-full border border-slate-300 dark:border-slate-600 text-sm font-medium text-slate-700 dark:text-slate-200"
                     >
                       {estadoAudio === 'gravando' ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
                       {estadoAudio === 'gravando' ? 'Pausar' : 'Continuar'}
                     </button>
                     <button
                       onClick={parar}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-sm font-medium"
+                      className="inline-flex items-center gap-1.5 min-h-11 px-4 py-2 rounded-full bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-sm font-medium"
                     >
                       <Square className="w-4 h-4" /> Parar
                     </button>
                     <button
                       onClick={limparAudio}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-sm font-medium text-red-600 dark:text-red-400"
+                      className="inline-flex items-center gap-1.5 min-h-11 px-4 py-2 rounded-full text-sm font-medium text-red-600 dark:text-red-400"
                     >
                       <Trash2 className="w-4 h-4" /> Descartar
                     </button>
@@ -312,16 +324,16 @@ export function QuickCapture() {
                     Áudio de {formatarDuracao(duracaoS)} pronto. Ouça antes de guardar:
                   </p>
                   <audio controls src={audioUrl} className="w-full" />
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap justify-center gap-2">
                     <button
                       onClick={() => { limparAudio(); void gravar(); }}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-slate-300 dark:border-slate-600 text-xs font-medium text-slate-700 dark:text-slate-200"
+                      className="inline-flex items-center gap-1.5 min-h-11 px-3.5 py-2 rounded-full border border-slate-300 dark:border-slate-600 text-xs font-medium text-slate-700 dark:text-slate-200"
                     >
                       <RotateCcw className="w-3.5 h-3.5" /> Gravar de novo
                     </button>
                     <button
                       onClick={limparAudio}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium text-red-600 dark:text-red-400"
+                      className="inline-flex items-center gap-1.5 min-h-11 px-3.5 py-2 rounded-full text-xs font-medium text-red-600 dark:text-red-400"
                     >
                       <Trash2 className="w-3.5 h-3.5" /> Descartar áudio
                     </button>
@@ -385,10 +397,12 @@ export function QuickCapture() {
                 : 'Sem empresa: fica na caixa e a gente decide o destino no processamento.'}
             </p>
 
+            </div>
+            <div className="shrink-0 border-t border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] md:pb-4">
             <button
               onClick={() => void guardar()}
               disabled={!podeGuardar}
-              className="mt-4 w-full py-3 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white font-semibold"
+              className="w-full min-h-12 py-3 rounded-xl bg-blue-600 active:bg-blue-700 hover:bg-blue-700 disabled:opacity-40 text-white font-semibold"
             >
               {guardando ? 'Guardando…' : destino ? `Guardar em ${destino.name}` : 'Guardar na caixa de entrada'}
             </button>
@@ -402,6 +416,7 @@ export function QuickCapture() {
             <p className="mt-2 text-xs text-slate-500 dark:text-slate-300 hidden md:block">
               Enter guarda e já deixa pronto para a próxima. Esc fecha.
             </p>
+            </div>
           </div>
         </div>
       )}
