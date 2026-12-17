@@ -9,6 +9,9 @@ import {
   rowToArea, areaPatchToRow, rowToProfile, profilePatchToRow,
   rowToMonitoring, monitoringPatchToRow, rowToLink,
 } from '../lib/db';
+import {
+  apagarAudioPendente, caminhoDoAudio, enviarAudio, guardarAudioPendente, lerAudioPendente,
+} from '../lib/captura';
 
 // crypto.randomUUID só existe em contexto seguro (https/localhost);
 // o fallback cobre o acesso pelo IP da rede local em desenvolvimento.
@@ -61,6 +64,14 @@ interface AppState {
   // Actions
   setTasks: (tasks: Task[]) => void;
   addTask: (task: Omit<Task, 'id'>) => string; // devolve o id da tarefa criada
+  // Captura rápida: grava a tarefa e, se houver áudio, sobe o arquivo depois.
+  // O item nunca some por falha de upload: fica com status de erro e o áudio
+  // guardado neste aparelho para tentar de novo (reenviarAudioCaptura).
+  addCapture: (
+    task: Omit<Task, 'id'>,
+    audio?: { blob: Blob; durationS: number }
+  ) => Promise<{ id: string; salvo: boolean; audioOk: boolean; erro?: string }>;
+  reenviarAudioCaptura: (taskId: string) => Promise<boolean>;
   updateTask: (taskId: string, updates: Partial<Task>) => void;
   deleteTask: (taskId: string) => void;
   updateTaskStatus: (taskId: string, status: TaskStatus) => void;
@@ -261,6 +272,90 @@ export const useAppStore = create<AppState>()(
     set((state) => ({ tasks: [...state.tasks, newTask] }));
     persistir(supabase.from('tasks').insert(taskPatchToRow(newTask)), get);
     return newTask.id;
+  },
+
+  addCapture: async (task, audio) => {
+    const userId = get().userId;
+    const newTask = {
+      ...task,
+      id: novoId(),
+      processingStatus: audio ? 'processando' : (task.processingStatus ?? 'guardado'),
+      audioDurationS: audio?.durationS,
+      audioMimeType: audio?.blob.type || undefined,
+    } as Task;
+    set((state) => ({ tasks: [...state.tasks, newTask] }));
+
+    const { error } = await supabase.from('tasks').insert(taskPatchToRow(newTask));
+    if (error) {
+      console.error('Erro ao guardar captura', error);
+      if (audio) {
+        await guardarAudioPendente(newTask.id, {
+          blob: audio.blob, durationS: audio.durationS, mimeType: audio.blob.type,
+        });
+      }
+      get().updateTask(newTask.id, {
+        processingStatus: 'erro',
+        processingError: 'Não foi possível guardar a captura no servidor.',
+      });
+      return { id: newTask.id, salvo: false, audioOk: false, erro: error.message };
+    }
+    if (!audio) return { id: newTask.id, salvo: true, audioOk: true };
+    if (!userId) {
+      await guardarAudioPendente(newTask.id, {
+        blob: audio.blob, durationS: audio.durationS, mimeType: audio.blob.type,
+      });
+      get().updateTask(newTask.id, {
+        processingStatus: 'erro',
+        processingError: 'Sessão não encontrada para enviar o áudio.',
+      });
+      return { id: newTask.id, salvo: true, audioOk: false };
+    }
+
+    const path = caminhoDoAudio(userId, newTask.id, audio.blob.type);
+    const erroUpload = await enviarAudio(path, audio.blob);
+    if (erroUpload) {
+      console.error('Erro ao enviar áudio da captura', erroUpload);
+      await guardarAudioPendente(newTask.id, {
+        blob: audio.blob, durationS: audio.durationS, mimeType: audio.blob.type,
+      });
+      get().updateTask(newTask.id, {
+        processingStatus: 'erro',
+        processingError: 'Áudio guardado neste aparelho, mas o envio falhou.',
+      });
+      return { id: newTask.id, salvo: true, audioOk: false, erro: erroUpload };
+    }
+    await apagarAudioPendente(newTask.id);
+    get().updateTask(newTask.id, {
+      audioPath: path,
+      processingStatus: 'guardado',
+      processingError: undefined,
+    });
+    return { id: newTask.id, salvo: true, audioOk: true };
+  },
+
+  reenviarAudioCaptura: async (taskId) => {
+    const userId = get().userId;
+    const pendente = await lerAudioPendente(taskId);
+    if (!userId || !pendente) return false;
+    get().updateTask(taskId, { processingStatus: 'processando', processingError: undefined });
+    const path = caminhoDoAudio(userId, taskId, pendente.mimeType);
+    const erroUpload = await enviarAudio(path, pendente.blob);
+    if (erroUpload) {
+      get().updateTask(taskId, {
+        processingStatus: 'erro',
+        processingError: 'Áudio guardado neste aparelho, mas o envio falhou.',
+      });
+      return false;
+    }
+    await apagarAudioPendente(taskId);
+    get().updateTask(taskId, {
+      audioPath: path,
+      audioDurationS: pendente.durationS,
+      audioMimeType: pendente.mimeType,
+      processingStatus: 'guardado',
+      processingError: undefined,
+    });
+    return true;
   },
 
   updateTask: (taskId, updates) => {
