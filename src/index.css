@@ -17,10 +17,38 @@
   box-sizing: border-box;
 }
 
+html,
+body,
+#root {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: clip;
+}
+
 body {
   margin: 0;
   padding: 0;
-  min-height: 100vh;
+  min-height: 100dvh;
+  /* Sem elástico/arrasto da página inteira no iPhone: a rolagem é só
+     vertical e quem tem rolagem própria (kanban, faixas) contém a sua. */
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+img,
+video,
+audio {
+  max-width: 100%;
+}
+
+/* Campo com fonte menor que 16px faz o iOS dar zoom ao focar e a tela
+   fica "solta"/deslocada. 16px no celular evita o zoom automático. */
+@media (max-width: 767px) {
+  input,
+  textarea,
+  select {
+    font-size: 16px;
+  }
 }
 
 /* Scrollbar customization */
@@ -52,6 +80,14 @@ body {
 /* Faixas com rolagem lateral (cartões e filtros no celular) sem barra visível */
 .sem-barra {
   scrollbar-width: none;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Faixas com rolagem lateral própria não arrastam a página junto */
+.overflow-x-auto {
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
 }
 
 .sem-barra::-webkit-scrollbar {

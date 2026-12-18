@@ -1,6 +1,6 @@
 // Conversão entre as linhas do Supabase (snake_case, datas como texto)
 // e os tipos usados pelas telas (camelCase, Date).
-import { Area, Client, Comment, MonitoringItem, Subtask, Task, TaskLink, User } from '../types';
+import { Area, Client, Comment, GlossaryTerm, MonitoringItem, Subtask, Task, TaskLink, User } from '../types';
 import { createLocalDate, formatDateForInput } from './utils';
 
 type Row = Record<string, any>;
@@ -54,6 +54,22 @@ export function rowToTask(row: Row, owner: User): Task {
     contactId: row.contact_id ?? undefined,
     plannedFor: dayFromDb(row.planned_for),
     inInbox: row.in_inbox ?? false,
+    captureType: row.capture_type ?? undefined,
+    audioPath: row.audio_path ?? undefined,
+    audioDurationS: row.audio_duration_s === null || row.audio_duration_s === undefined ? undefined : Number(row.audio_duration_s),
+    audioMimeType: row.audio_mime_type ?? undefined,
+    rawText: row.raw_text ?? undefined,
+    correctedText: row.corrected_text ?? undefined,
+    refinedTitle: row.refined_title ?? undefined,
+    refinedText: row.refined_text ?? undefined,
+    captureItemType: row.capture_item_type ?? undefined,
+    suggestedAreaId: row.suggested_area_id ?? undefined,
+    suggestionReason: row.suggestion_reason ?? undefined,
+    captureConfidence: row.capture_confidence === null || row.capture_confidence === undefined ? undefined : Number(row.capture_confidence),
+    captureQuestions: row.capture_questions ?? [],
+    processingStatus: row.processing_status ?? undefined,
+    processingError: row.processing_error ?? undefined,
+    processedAt: instantFromDb(row.processed_at),
     source: row.source ?? 'app',
     origemRef: row.origem_ref ?? undefined,
     assignedTo: row.assigned_to ?? [],
@@ -91,6 +107,22 @@ const taskFieldToDb: Partial<Record<keyof Task, (value: any) => [string, unknown
   contactId: (v) => ['contact_id', emptyToNull(v)],
   plannedFor: (v) => ['planned_for', dayToDb(v)],
   inInbox: (v) => ['in_inbox', v ?? false],
+  captureType: (v) => ['capture_type', v ?? null],
+  audioPath: (v) => ['audio_path', emptyToNull(v)],
+  audioDurationS: (v) => ['audio_duration_s', v ?? null],
+  audioMimeType: (v) => ['audio_mime_type', emptyToNull(v)],
+  rawText: (v) => ['raw_text', v ?? null],
+  correctedText: (v) => ['corrected_text', v ?? null],
+  refinedTitle: (v) => ['refined_title', emptyToNull(v)],
+  refinedText: (v) => ['refined_text', v ?? null],
+  captureItemType: (v) => ['capture_item_type', v ?? null],
+  suggestedAreaId: (v) => ['suggested_area_id', emptyToNull(v)],
+  suggestionReason: (v) => ['suggestion_reason', emptyToNull(v)],
+  captureConfidence: (v) => ['capture_confidence', v ?? null],
+  captureQuestions: (v) => ['capture_questions', v ?? []],
+  processingStatus: (v) => ['processing_status', v ?? null],
+  processingError: (v) => ['processing_error', emptyToNull(v)],
+  processedAt: (v) => ['processed_at', instantToDb(v)],
   source: (v) => ['source', v ?? 'app'],
   origemRef: (v) => ['origem_ref', emptyToNull(v)],
   assignedTo: (v) => ['assigned_to', v ?? []],
@@ -113,6 +145,47 @@ export function taskPatchToRow(patch: Partial<Task>): Row {
     row[column] = value;
   }
   return row;
+}
+
+// Colunas criadas pela migration da captura (Fase 1). Antes de ela ser
+// aplicada (ex.: preview da branch contra o banco atual), o PostgREST
+// recusa insert/update que mencione qualquer uma. Nesse caso o salvamento
+// tenta de novo sem esses campos: a anotação entra, só sem processamento.
+export const colunasDeCaptura = new Set([
+  'capture_type', 'audio_path', 'audio_duration_s', 'audio_mime_type',
+  'raw_text', 'corrected_text', 'refined_title', 'refined_text',
+  'capture_item_type', 'suggested_area_id', 'suggestion_reason',
+  'capture_confidence', 'capture_questions', 'processing_status',
+  'processing_error', 'processed_at',
+]);
+
+export function semColunasDeCaptura(row: Row): Row {
+  return Object.fromEntries(
+    Object.entries(row).filter(([coluna]) => !colunasDeCaptura.has(coluna)),
+  );
+}
+
+export function ehErroDeColunaDeCaptura(
+  error: { code?: string; message?: string } | null | undefined,
+): boolean {
+  if (!error) return false;
+  const mensagem = (error.message ?? '').toLowerCase();
+  const mencionaCaptura = [...colunasDeCaptura].some((c) => mensagem.includes(c));
+  // PGRST204: coluna fora do schema cache; 42703: coluna inexistente (Postgres)
+  return mencionaCaptura && (error.code === 'PGRST204' || error.code === '42703'
+    || mensagem.includes('schema cache') || mensagem.includes('does not exist'));
+}
+
+// Tabela ainda não criada (migration pendente): PGRST205 / 42P01
+export function ehErroDeTabelaAusente(
+  error: { code?: string; message?: string } | null | undefined,
+  tabela: string,
+): boolean {
+  if (!error) return false;
+  const mensagem = (error.message ?? '').toLowerCase();
+  return mensagem.includes(tabela)
+    && (error.code === 'PGRST205' || error.code === '42P01'
+      || mensagem.includes('schema cache') || mensagem.includes('does not exist'));
 }
 
 export function rowToLink(row: Row): TaskLink {
@@ -240,4 +313,16 @@ export function monitoringPatchToRow(patch: Partial<MonitoringItem>): Row {
   if ('clientId' in patch) row.client_id = emptyToNull(patch.clientId);
   if ('resolvedAt' in patch) row.resolved_at = instantToDb(patch.resolvedAt);
   return row;
+}
+
+export function rowToGlossaryTerm(row: Row): GlossaryTerm {
+  return {
+    id: row.id,
+    term: row.term,
+    variants: row.variants ?? [],
+    category: row.category ?? undefined,
+    pronunciation: row.pronunciation ?? undefined,
+    createdAt: new Date(row.created_at),
+    updatedAt: new Date(row.updated_at),
+  };
 }

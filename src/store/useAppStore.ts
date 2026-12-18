@@ -5,10 +5,14 @@ import { toast } from 'sonner';
 import { Task, TaskLink, TipoVinculo, Client, Area, User, MonitoringItem, ViewMode, AgendaView, TaskStatus, UserInvite, Notification, UserSession, UserFilter } from '../types';
 import { supabase } from '../lib/supabase';
 import {
-  rowToTask, taskPatchToRow, rowToClient, clientPatchToRow,
+  rowToTask, taskPatchToRow, ehErroDeColunaDeCaptura, semColunasDeCaptura,
+  rowToClient, clientPatchToRow,
   rowToArea, areaPatchToRow, rowToProfile, profilePatchToRow,
   rowToMonitoring, monitoringPatchToRow, rowToLink,
 } from '../lib/db';
+import {
+  apagarAudioPendente, caminhoDoAudio, enviarAudio, guardarAudioPendente, lerAudioPendente,
+} from '../lib/captura';
 
 // crypto.randomUUID só existe em contexto seguro (https/localhost);
 // o fallback cobre o acesso pelo IP da rede local em desenvolvimento.
@@ -61,6 +65,14 @@ interface AppState {
   // Actions
   setTasks: (tasks: Task[]) => void;
   addTask: (task: Omit<Task, 'id'>) => string; // devolve o id da tarefa criada
+  // Captura rápida: grava a tarefa e, se houver áudio, sobe o arquivo depois.
+  // O item nunca some por falha de upload: fica com status de erro e o áudio
+  // guardado neste aparelho para tentar de novo (reenviarAudioCaptura).
+  addCapture: (
+    task: Omit<Task, 'id'>,
+    audio?: { blob: Blob; durationS: number }
+  ) => Promise<{ id: string; salvo: boolean; audioOk: boolean; semProcessamento?: boolean; erro?: string }>;
+  reenviarAudioCaptura: (taskId: string) => Promise<boolean>;
   updateTask: (taskId: string, updates: Partial<Task>) => void;
   deleteTask: (taskId: string) => void;
   updateTaskStatus: (taskId: string, status: TaskStatus) => void;
@@ -259,8 +271,111 @@ export const useAppStore = create<AppState>()(
   addTask: (task) => {
     const newTask = { ...task, id: novoId() } as Task;
     set((state) => ({ tasks: [...state.tasks, newTask] }));
-    persistir(supabase.from('tasks').insert(taskPatchToRow(newTask)), get);
+    persistirTarefa(taskPatchToRow(newTask), (row) => supabase.from('tasks').insert(row), get);
     return newTask.id;
+  },
+
+  addCapture: async (task, audio) => {
+    const userId = get().userId;
+    const newTask = {
+      ...task,
+      id: novoId(),
+      processingStatus: audio ? 'processando' : (task.processingStatus ?? 'guardado'),
+      audioDurationS: audio?.durationS,
+      audioMimeType: audio?.blob.type || undefined,
+    } as Task;
+    set((state) => ({ tasks: [...state.tasks, newTask] }));
+
+    const gravacao = await gravarTarefa(
+      taskPatchToRow(newTask),
+      (row) => supabase.from('tasks').insert(row),
+    );
+    const error = gravacao.error;
+    if (!error && gravacao.semCaptura) {
+      // Banco ainda sem a migration da captura: a anotação entrou, mas sem
+      // campos de processamento. Áudio fica neste aparelho para reenviar.
+      if (audio) {
+        await guardarAudioPendente(newTask.id, {
+          blob: audio.blob, durationS: audio.durationS, mimeType: audio.blob.type,
+        });
+      }
+      set((state) => ({
+        tasks: state.tasks.map((t) => t.id === newTask.id
+          ? { ...t, processingStatus: 'erro' as const, processingError: 'Salvo sem processamento: o servidor ainda não tem os campos de captura.' }
+          : t),
+      }));
+      return { id: newTask.id, salvo: true, audioOk: !audio, semProcessamento: true };
+    }
+    if (error) {
+      console.error('Erro ao guardar captura', error);
+      if (audio) {
+        await guardarAudioPendente(newTask.id, {
+          blob: audio.blob, durationS: audio.durationS, mimeType: audio.blob.type,
+        });
+      }
+      get().updateTask(newTask.id, {
+        processingStatus: 'erro',
+        processingError: 'Não foi possível guardar a captura no servidor.',
+      });
+      return { id: newTask.id, salvo: false, audioOk: false, erro: error.message };
+    }
+    if (!audio) return { id: newTask.id, salvo: true, audioOk: true };
+    if (!userId) {
+      await guardarAudioPendente(newTask.id, {
+        blob: audio.blob, durationS: audio.durationS, mimeType: audio.blob.type,
+      });
+      get().updateTask(newTask.id, {
+        processingStatus: 'erro',
+        processingError: 'Sessão não encontrada para enviar o áudio.',
+      });
+      return { id: newTask.id, salvo: true, audioOk: false };
+    }
+
+    const path = caminhoDoAudio(userId, newTask.id, audio.blob.type);
+    const erroUpload = await enviarAudio(path, audio.blob);
+    if (erroUpload) {
+      console.error('Erro ao enviar áudio da captura', erroUpload);
+      await guardarAudioPendente(newTask.id, {
+        blob: audio.blob, durationS: audio.durationS, mimeType: audio.blob.type,
+      });
+      get().updateTask(newTask.id, {
+        processingStatus: 'erro',
+        processingError: 'Áudio guardado neste aparelho, mas o envio falhou.',
+      });
+      return { id: newTask.id, salvo: true, audioOk: false, erro: erroUpload };
+    }
+    await apagarAudioPendente(newTask.id);
+    get().updateTask(newTask.id, {
+      audioPath: path,
+      processingStatus: 'guardado',
+      processingError: undefined,
+    });
+    return { id: newTask.id, salvo: true, audioOk: true };
+  },
+
+  reenviarAudioCaptura: async (taskId) => {
+    const userId = get().userId;
+    const pendente = await lerAudioPendente(taskId);
+    if (!userId || !pendente) return false;
+    get().updateTask(taskId, { processingStatus: 'processando', processingError: undefined });
+    const path = caminhoDoAudio(userId, taskId, pendente.mimeType);
+    const erroUpload = await enviarAudio(path, pendente.blob);
+    if (erroUpload) {
+      get().updateTask(taskId, {
+        processingStatus: 'erro',
+        processingError: 'Áudio guardado neste aparelho, mas o envio falhou.',
+      });
+      return false;
+    }
+    await apagarAudioPendente(taskId);
+    get().updateTask(taskId, {
+      audioPath: path,
+      audioDurationS: pendente.durationS,
+      audioMimeType: pendente.mimeType,
+      processingStatus: 'guardado',
+      processingError: undefined,
+    });
+    return true;
   },
 
   updateTask: (taskId, updates) => {
@@ -273,7 +388,7 @@ export const useAppStore = create<AppState>()(
     }));
     const row = taskPatchToRow(updates);
     if (Object.keys(row).length === 0) return;
-    persistir(supabase.from('tasks').update(row).eq('id', taskId), get);
+    persistirTarefa(row, (r) => supabase.from('tasks').update(r).eq('id', taskId), get);
   },
 
   deleteTask: (taskId) => {
@@ -623,6 +738,46 @@ export const useAppStore = create<AppState>()(
     }
   )
 );
+
+type LinhaTarefa = Record<string, unknown>;
+
+// Grava uma tarefa tolerando banco pré-migration da captura: se o erro for
+// coluna de captura inexistente, tenta de novo sem esses campos. A anotação
+// nunca se perde por causa disso; só fica sem processamento até a migration.
+async function gravarTarefa(
+  row: LinhaTarefa,
+  executar: (row: LinhaTarefa) => PromiseLike<{ error: PostgrestError | null }>,
+): Promise<{ error: PostgrestError | null; semCaptura: boolean }> {
+  const primeira = await executar(row);
+  if (!primeira.error) return { error: null, semCaptura: false };
+  if (!ehErroDeColunaDeCaptura(primeira.error)) return { error: primeira.error, semCaptura: false };
+  const limpa = semColunasDeCaptura(row);
+  // Update só com campos de captura: nada a gravar no banco antigo, e
+  // mandar update vazio só geraria outro erro.
+  if (Object.keys(limpa).length === 0) return { error: null, semCaptura: true };
+  const segunda = await executar(limpa);
+  return { error: segunda.error, semCaptura: !segunda.error };
+}
+
+async function persistirTarefa(
+  row: LinhaTarefa,
+  executar: (row: LinhaTarefa) => PromiseLike<{ error: PostgrestError | null }>,
+  get: () => AppState,
+) {
+  const { error, semCaptura } = await gravarTarefa(row, executar);
+  if (semCaptura) {
+    toast.warning(
+      'Salvo sem processamento: o servidor ainda não tem os campos de captura.',
+      { id: 'captura-sem-migration' },
+    );
+    return;
+  }
+  if (!error) return;
+  console.error('Erro ao salvar no Supabase', error);
+  toast.error('Não foi possível salvar. Recarregando seus dados...');
+  const { userId, loadAll } = get();
+  if (userId) await loadAll(userId);
+}
 
 // Grava no Supabase depois da atualização otimista na tela. Se o banco recusar,
 // avisa e recarrega tudo do servidor, para a tela não mostrar algo que não foi salvo.

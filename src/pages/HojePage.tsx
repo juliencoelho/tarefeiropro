@@ -73,7 +73,7 @@ function HojePage() {
   const dataPorExtenso = format(new Date(), "EEEE, d 'de' MMMM", { locale: ptBR });
 
   return (
-    <div className="p-4 md:p-6 max-w-3xl mx-auto space-y-6 pb-24">
+    <div className="p-4 md:p-6 max-w-3xl mx-auto space-y-6 pb-6">
       <header>
         <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Hoje</h1>
         <p className="text-slate-600 dark:text-slate-300 first-letter:uppercase">

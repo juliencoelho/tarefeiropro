@@ -206,7 +206,7 @@ function EmailsPage() {
   const comErro = ativas.find((c) => c.ultimo_erro);
 
   return (
-    <div className="p-4 md:p-6 max-w-3xl mx-auto space-y-6 pb-24">
+    <div className="p-4 md:p-6 max-w-3xl mx-auto space-y-6 pb-6">
       <header className="flex items-start justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-slate-900 dark:text-white">E-mails</h1>

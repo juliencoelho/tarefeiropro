@@ -28,6 +28,7 @@ import { AvatarUpload } from './AvatarUpload';
 import { UserManagement, UserReports, UserInvites, UserApprovals } from '../users';
 import { appConfig } from '../../config/app';
 import { SistemasConectados } from './SistemasConectados';
+import { NotificacoesPush } from './NotificacoesPush';
 
 export function SettingsPanel() {
   const { isDarkMode, toggleDarkMode, currentUser, updateUserAvatar, updateCurrentUser, updateUserCommentsAuthor } = useAppStore();
@@ -761,6 +762,7 @@ export function SettingsPanel() {
             </h2>
           </div>
           <div className="space-y-6">
+            <NotificacoesPush />
             <div className="space-y-4">
               <h3 className="font-medium text-slate-900 dark:text-white">Notificações Gerais</h3>
               <div className="space-y-3">

@@ -67,7 +67,7 @@ function AreaConteudo({ id }: { id: string }) {
   );
 
   return (
-    <div className="p-4 md:p-6 max-w-3xl mx-auto space-y-6 pb-24">
+    <div className="p-4 md:p-6 max-w-3xl mx-auto space-y-6 pb-6">
       <header>
         {editando ? (
           <div className="space-y-3">

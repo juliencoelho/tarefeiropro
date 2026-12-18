@@ -197,6 +197,23 @@ export interface Attachment {
 // app/cowork = criada aqui; basepro = agenda do BasePro; nexo = chamado de suporte do Nexo
 export type OrigemTarefa = 'app' | 'cowork' | 'basepro' | 'nexo' | 'email' | 'todo';
 
+// Captura rápida (caixa de entrada): o item nasce neutro, sem empresa, e o
+// processamento posterior transcreve/refina e sugere destino. Nada sai da
+// caixa sozinho: quem decide é o usuário.
+export type CaptureType = 'audio' | 'texto';
+export type ProcessingStatus = 'guardado' | 'transcrevendo' | 'processando' | 'pronto' | 'triado' | 'erro';
+export type CaptureItemType = 'tarefa' | 'ideia' | 'lembrete' | 'duvida' | 'informacao';
+
+export interface GlossaryTerm {
+  id: string;
+  term: string;
+  variants: string[];
+  category?: string;
+  pronunciation?: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
 // complementa = andam juntas; depende_de = taskId só deve ser feita depois de outraId
 export type TipoVinculo = 'complementa' | 'depende_de';
 
@@ -227,6 +244,23 @@ export interface Task {
   contactId?: string;
   plannedFor?: Date; // Dia em que planejei fazer (tela Hoje) — diferente do prazo
   inInbox?: boolean; // Ainda na caixa de entrada, sem triagem
+  // Captura rápida e processamento (preenchidos só em itens capturados)
+  captureType?: CaptureType;
+  audioPath?: string; // Caminho no bucket privado capturas-audio: <user_id>/<task_id>.<ext>
+  audioDurationS?: number;
+  audioMimeType?: string;
+  rawText?: string; // Texto original ou transcrição bruta; nunca sobrescrever
+  correctedText?: string; // Transcrição corrigida pelo usuário/processador
+  refinedTitle?: string;
+  refinedText?: string;
+  captureItemType?: CaptureItemType;
+  suggestedAreaId?: string;
+  suggestionReason?: string;
+  captureConfidence?: number; // 0 a 1
+  captureQuestions?: string[];
+  processingStatus?: ProcessingStatus;
+  processingError?: string;
+  processedAt?: Date;
   source?: OrigemTarefa; // Quem criou a tarefa, ou de onde ela veio
   origemRef?: string; // Id do item no lugar de origem (agenda do BasePro, chamado do Nexo, e-mail...)
   assignedTo: User[];
